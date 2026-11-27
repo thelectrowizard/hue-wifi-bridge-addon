@@ -54,6 +54,9 @@ IPT="" FW_CHAIN=""
 PROXY_MODE=""          # "sysctl" or "table"
 APPLIED=false
 NM_RELEASED=false
+NM_FWD_ORIG=""
+ARP_COUNTING=false
+readonly ARP_TABLE=hue_wifi_bridge
 DNSMASQ_PID="" AVAHI_PID=""
 BRIDGE_UP=""
 LAST_TRAFFIC="" TICKS=0
@@ -198,18 +201,92 @@ validate() {
         || bashio::exit.nok "bridge_ip ${BRIDGE_IP} is the network or broadcast address."
 }
 
+fwd_value() { cat "/proc/sys/net/ipv4/conf/$1/forwarding" 2>/dev/null || echo "?"; }
+
+# NetworkManager 1.52+ can switch forwarding off per interface. Ask it to
+# turn forwarding on for Wi-Fi, for the running connection only (the saved
+# connection isn't changed); nm_restore_wifi_forwarding puts it back.
+nm_enable_wifi_forwarding() {
+    command -v nmcli >/dev/null 2>&1 || return 1
+    local conn orig
+    conn="$(nmcli -g GENERAL.CONNECTION device show "${WIFI}" 2>/dev/null)"
+    [[ -n "${conn}" ]] || return 1
+    orig="$(nmcli -g ipv4.forwarding connection show "${conn}" 2>/dev/null)"
+    [[ -n "${orig}" ]] || return 1          # older NetworkManager: no such setting
+    nmcli device modify "${WIFI}" ipv4.forwarding yes >/dev/null 2>&1 || return 1
+    NM_FWD_ORIG="${orig}"
+    sleep 1
+}
+
+nm_restore_wifi_forwarding() {
+    [[ -n "${NM_FWD_ORIG}" ]] || return 0
+    nmcli device modify "${WIFI}" ipv4.forwarding "${NM_FWD_ORIG}" >/dev/null 2>&1 \
+        && bashio::log.info "Set ${WIFI} forwarding back to '${NM_FWD_ORIG}' in NetworkManager"
+    NM_FWD_ORIG=""
+}
+
+# Forwarding has to be on for the Wi-Fi interface too: without it Linux
+# neither answers ARP for the bridge on Wi-Fi nor routes traffic to it.
 check_forwarding() {
     if [[ "$(cat /proc/sys/net/ipv4/ip_forward)" != "1" ]]; then
-        echo 1 > /proc/sys/net/ipv4/ip_forward 2>/dev/null \
+        { echo 1 > /proc/sys/net/ipv4/ip_forward; } 2>/dev/null \
             || bashio::exit.nok "IPv4 forwarding is off on the host and can't be enabled."
     fi
     local f
     for f in "${WIFI}" "${ETH}"; do
-        if [[ "$(cat "/proc/sys/net/ipv4/conf/${f}/forwarding" 2>/dev/null)" != "1" ]]; then
-            { echo 1 > "/proc/sys/net/ipv4/conf/${f}/forwarding"; } 2>/dev/null \
-                || bashio::log.warning "Forwarding looks disabled on ${f}; traffic may not pass."
+        [[ "$(fwd_value "${f}")" == "1" ]] && continue
+        { echo 1 > "/proc/sys/net/ipv4/conf/${f}/forwarding"; } 2>/dev/null && continue
+        if [[ "${f}" == "${WIFI}" ]] && nm_enable_wifi_forwarding \
+            && [[ "$(fwd_value "${f}")" == "1" ]]; then
+            bashio::log.info "Turned on forwarding for ${f} through NetworkManager (it was '${NM_FWD_ORIG}')"
+            continue
         fi
+        bashio::log.error "Forwarding is off on ${f} and the add-on can't turn it on, so traffic to the Hue Bridge can't get through."
     done
+    bashio::log.info "Forwarding: all=$(cat /proc/sys/net/ipv4/conf/all/forwarding) ${WIFI}=$(fwd_value "${WIFI}") ${ETH}=$(fwd_value "${ETH}")"
+}
+
+# ----------------------------------------------------------------------------
+# ARP counters: how many lookups for bridge_ip arrive on Wi-Fi, and how many
+# the Pi answers. Diagnostic only; nothing is filtered.
+# ----------------------------------------------------------------------------
+arp_count_start() {
+    command -v nft >/dev/null 2>&1 || return 0
+    nft delete table arp "${ARP_TABLE}" 2>/dev/null
+    if nft -f - 2>/dev/null <<EOF
+table arp ${ARP_TABLE} {
+    chain in {
+        type filter hook input priority 0; policy accept;
+        iifname "${WIFI}" arp operation request arp daddr ip ${BRIDGE_IP} counter
+    }
+    chain out {
+        type filter hook output priority 0; policy accept;
+        oifname "${WIFI}" arp operation reply arp saddr ip ${BRIDGE_IP} counter
+    }
+}
+EOF
+    then
+        ARP_COUNTING=true
+    else
+        bashio::log.info "Can't count ARP on this host; skipping that check"
+    fi
+}
+
+arp_count_stop() {
+    [[ "${ARP_COUNTING}" == true ]] || return 0
+    nft delete table arp "${ARP_TABLE}" 2>/dev/null
+    ARP_COUNTING=false
+}
+
+# Prints "LOOKUPS ANSWERED".
+arp_counts() {
+    local c n req=0 rep=0
+    for c in in out; do
+        n="$(nft list chain arp "${ARP_TABLE}" "${c}" 2>/dev/null \
+            | grep -o 'packets [0-9]*' | awk '{ s += $2 } END { print s + 0 }')"
+        if [[ "${c}" == in ]]; then req="${n:-0}"; else rep="${n:-0}"; fi
+    done
+    echo "${req} ${rep}"
 }
 
 # ----------------------------------------------------------------------------
@@ -273,14 +350,25 @@ fw_counters() {
 # it stops: nothing from the bridge means it isn't sending; traffic from it
 # but none back means your network can't find bridge_ip on Wi-Fi.
 report_traffic() {
-    local now to from
+    local now to from req=0 rep=0 arp=""
     now="$(fw_counters)"
-    [[ "${now}" != "${LAST_TRAFFIC}" ]] || return 0
-    LAST_TRAFFIC="${now}"
+    if [[ "${ARP_COUNTING}" == true ]]; then
+        read -r req rep <<< "$(arp_counts)"
+        arp="; ARP on ${WIFI}: ${req} lookups for ${BRIDGE_IP}, ${rep} answered"
+    fi
+    [[ "${now} ${req} ${rep}" != "${LAST_TRAFFIC}" ]] || return 0
+    LAST_TRAFFIC="${now} ${req} ${rep}"
     read -r to from <<< "${now}"
-    bashio::log.info "Traffic since start: ${from} packets from the Hue Bridge to the network, ${to} packets back to it"
-    if (( from > 0 && to == 0 )); then
-        bashio::log.warning "Nothing is coming back to ${BRIDGE_IP} from Wi-Fi: the router and other devices can't find it. Check that the Wi-Fi network doesn't block ARP between devices."
+    bashio::log.info "Traffic since start: ${from} packets from the Hue Bridge to the network, ${to} packets back to it${arp}"
+    (( from > 0 && to == 0 )) || return 0
+    if [[ "${ARP_COUNTING}" != true ]]; then
+        bashio::log.warning "Nothing is coming back to ${BRIDGE_IP} from Wi-Fi: the router and other devices can't find it."
+    elif (( req == 0 )); then
+        bashio::log.warning "The Pi isn't receiving any lookups (ARP) for ${BRIDGE_IP} on Wi-Fi. The access point or the Pi's Wi-Fi chip is filtering them out."
+    elif (( rep == 0 )); then
+        bashio::log.warning "The Pi receives lookups for ${BRIDGE_IP} on Wi-Fi but isn't answering them (forwarding on ${WIFI}: $(fwd_value "${WIFI}"))."
+    else
+        bashio::log.warning "The Pi answers lookups for ${BRIDGE_IP}, but traffic for it still isn't arriving. The access point may be dropping the answers or the traffic."
     fi
 }
 
@@ -395,6 +483,7 @@ remove_network() {
     bashio::log.info "Removing network configuration"
     fw_remove
     eth_proxy_remove
+    arp_count_stop
     ip neigh del proxy "${BRIDGE_IP}" dev "${WIFI}" 2>/dev/null
     [[ -n "${BRIDGE_MAC}" ]] && ip neigh del "${BRIDGE_IP}" dev "${ETH}" 2>/dev/null
     ip route del "${BRIDGE_IP}/32" dev "${ETH}" 2>/dev/null
@@ -509,6 +598,7 @@ shutdown() {
     bashio::log.info "Stopping"
     stop_services
     remove_network
+    nm_restore_wifi_forwarding
     nm_restore_ethernet
     exit 0
 }
@@ -518,6 +608,7 @@ bring_up() {
     check_forwarding
     choose_proxy_mode
     apply_network
+    arp_count_start
     start_dnsmasq
     start_avahi
     BRIDGE_UP=""
@@ -571,6 +662,10 @@ main() {
             continue
         fi
 
+        if [[ "$(fwd_value "${WIFI}")" != "1" || "$(fwd_value "${ETH}")" != "1" ]]; then
+            bashio::log.warning "Forwarding was switched off; turning it back on"
+            check_forwarding
+        fi
         apply_network
         check_services
         report_bridge

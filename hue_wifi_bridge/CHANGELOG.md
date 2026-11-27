@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.3.0
+
+- Check forwarding on the Wi-Fi interface itself. Without it the Pi neither
+  answers for the Hue Bridge on Wi-Fi nor routes traffic to it, so nothing
+  comes back to the bridge. Where NetworkManager (1.52+) has switched it off,
+  turn it on for the running connection and restore it on stop.
+- Log forwarding for each interface at startup, and fix it if it gets
+  switched off while running.
+- Count ARP lookups for the bridge's address arriving on Wi-Fi and how many
+  the Pi answers, and say which step fails when nothing comes back.
+
 ## 1.2.1
 
 - Log, once a minute when it changes, how many packets the add-on forwarded
