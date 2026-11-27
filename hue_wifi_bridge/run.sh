@@ -201,7 +201,13 @@ pick_firewall() {
 
 fw_rules() {
     echo "-i ${WIFI} -o ${ETH} -d ${BRIDGE_IP} -j ACCEPT"
-    echo "-i ${ETH} -o ${WIFI} -s ${BRIDGE_IP} -j ACCEPT"
+    if [[ -n "${BRIDGE_MAC}" ]]; then
+        # Only forward traffic that really comes from the Hue Bridge, even if
+        # another device on the Ethernet port takes bridge_ip.
+        echo "-i ${ETH} -o ${WIFI} -s ${BRIDGE_IP} -m mac --mac-source ${BRIDGE_MAC} -j ACCEPT"
+    else
+        echo "-i ${ETH} -o ${WIFI} -s ${BRIDGE_IP} -j ACCEPT"
+    fi
 }
 
 fw_apply() {
@@ -301,6 +307,15 @@ apply_network() {
     ip ntable change name arp_cache dev "${WIFI}" proxy_delay 0 2>/dev/null
     ip ntable change name arp_cache dev "${ETH}" proxy_delay 0 2>/dev/null
 
+    # Pin bridge_ip to the Hue Bridge's MAC so traffic for it can't be
+    # pulled to another device on the Ethernet port by answering ARP.
+    if [[ -n "${BRIDGE_MAC}" ]] \
+        && ! ip neigh show "${BRIDGE_IP}" dev "${ETH}" 2>/dev/null \
+            | grep -qF "lladdr ${BRIDGE_MAC} PERMANENT"; then
+        ip neigh replace "${BRIDGE_IP}" lladdr "${BRIDGE_MAC}" dev "${ETH}" nud permanent \
+            || bashio::log.warning "Could not pin ${BRIDGE_IP} to ${BRIDGE_MAC} on ${ETH}"
+    fi
+
     eth_proxy_apply
     fw_apply
     APPLIED=true
@@ -312,6 +327,7 @@ remove_network() {
     fw_remove
     eth_proxy_remove
     ip neigh del proxy "${BRIDGE_IP}" dev "${WIFI}" 2>/dev/null
+    [[ -n "${BRIDGE_MAC}" ]] && ip neigh del "${BRIDGE_IP}" dev "${ETH}" 2>/dev/null
     ip route del "${BRIDGE_IP}/32" dev "${ETH}" 2>/dev/null
     ip addr del "${PI_IP}/${PREFIX}" dev "${ETH}" 2>/dev/null
     APPLIED=false

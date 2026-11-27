@@ -50,7 +50,7 @@ rooms, and scenes. It just has a new IP address.
 | Option | Default | Description |
 | --- | --- | --- |
 | `bridge_ip` | *(required)* | LAN address the Hue Bridge will use. |
-| `bridge_mac` | empty | The Hue Bridge's MAC address (on its label). When set, only that device is given `bridge_ip`. Recommended if anything else might be plugged into the Pi's Ethernet port. |
+| `bridge_mac` | empty | The Hue Bridge's MAC address (on its label). When set, only that device is given `bridge_ip`, only its traffic is forwarded to your network, and the Pi only sends traffic for `bridge_ip` to that MAC. Recommended. |
 | `wifi_interface` | `auto` | Wi-Fi interface name (`wlan0` on a Pi 5). |
 | `ethernet_interface` | `auto` | Ethernet interface name (`end0` on a Pi 5 with Home Assistant OS). |
 | `dns_servers` | empty | DNS servers given to the Hue Bridge. Empty uses your router. |
@@ -85,5 +85,9 @@ integration → Philips Hue* and enter `bridge_ip`.
 - IPv4 only. The Hue app and integration both work over IPv4.
 - Wi-Fi subnets larger than `/20` aren't supported on hosts where the add-on
   can't enable kernel proxy ARP directly.
+- With `bridge_mac` set, a device that copies both the Hue Bridge's IP and
+  MAC address can still get through; MAC addresses can be spoofed. Other
+  devices on the Ethernet port can't reach your network, but can still reach
+  the Pi itself if they set an address by hand.
 - Stopping the add-on removes everything it set up; the Hue Bridge goes
   offline until it's started again.
