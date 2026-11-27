@@ -22,7 +22,7 @@
 # checks piped into grep -q), and those must not kill the add-on.
 set +o errexit +o errtrace +o pipefail
 
-readonly CHECK_INTERVAL=20
+readonly CHECK_INTERVAL=10
 readonly RUN_DIR=/run/hue-link
 
 # ----------------------------------------------------------------------------
@@ -53,6 +53,7 @@ PI_IP="" PREFIX="" NETMASK="" GATEWAY="" DNS_LIST=""
 IPT="" FW_CHAIN=""
 PROXY_MODE=""          # "sysctl" or "table"
 APPLIED=false
+NM_RELEASED=false
 DNSMASQ_PID="" AVAHI_PID=""
 BRIDGE_UP=""
 
@@ -130,6 +131,35 @@ resolve_interfaces() {
     bashio::log.info "Wi-Fi: ${WIFI}   Ethernet: ${ETH} (${ETH_MAC})"
 }
 
+# Home Assistant OS's NetworkManager owns the Ethernet port and keeps
+# deleting addresses it didn't add. Ask it to leave the port alone while the
+# add-on runs, and hand it back on stop.
+nm_release_ethernet() {
+    if ! command -v nmcli >/dev/null 2>&1 \
+        || ! nmcli -t -f RUNNING general >/dev/null 2>&1; then
+        bashio::log.warning "Can't reach NetworkManager. In Settings > System > Network, set ${ETH} IPv4 and IPv6 to Disabled."
+        return 0
+    fi
+    if [[ "$(nmcli -g GENERAL.STATE device show "${ETH}" 2>/dev/null)" == *unmanaged* ]]; then
+        bashio::log.info "NetworkManager is already leaving ${ETH} alone"
+        return 0
+    fi
+    if nmcli device set "${ETH}" managed no; then
+        NM_RELEASED=true
+        bashio::log.info "Told NetworkManager to leave ${ETH} alone while the add-on runs"
+        sleep 2
+    else
+        bashio::log.warning "NetworkManager refused to release ${ETH}. In Settings > System > Network, set ${ETH} IPv4 and IPv6 to Disabled."
+    fi
+}
+
+nm_restore_ethernet() {
+    [[ "${NM_RELEASED}" == true ]] || return 0
+    nmcli device set "${ETH}" managed yes \
+        && bashio::log.info "Gave ${ETH} back to NetworkManager"
+    NM_RELEASED=false
+}
+
 # Prints "ADDR/PREFIX GATEWAY" for the Wi-Fi interface, or nothing.
 read_wifi() {
     local cidr gw
@@ -189,19 +219,19 @@ pick_firewall() {
     for c in iptables-nft iptables-legacy; do
         if "${c}" -w -t filter -S DOCKER-USER >/dev/null 2>&1; then
             IPT="${c}" FW_CHAIN="DOCKER-USER"
-            bashio::log.debug "Using ${IPT}, chain ${FW_CHAIN}"
+            bashio::log.info "Firewall: ${IPT}, chain ${FW_CHAIN}"
             return
         fi
     done
     for c in iptables-nft iptables-legacy; do
         if "${c}" -w -t filter -S FORWARD 2>/dev/null | grep -q -e 'DOCKER' -e '-P FORWARD DROP'; then
             IPT="${c}" FW_CHAIN="FORWARD"
-            bashio::log.debug "Using ${IPT}, chain ${FW_CHAIN}"
+            bashio::log.info "Firewall: ${IPT}, chain ${FW_CHAIN}"
             return
         fi
     done
     IPT="iptables" FW_CHAIN="FORWARD"
-    bashio::log.debug "No Docker firewall chain found; using ${IPT} ${FW_CHAIN}"
+    bashio::log.info "Firewall: no Docker chain found; using ${IPT} ${FW_CHAIN}"
 }
 
 fw_rules() {
@@ -250,7 +280,7 @@ choose_proxy_mode() {
             "Wi-Fi subnet /${PREFIX} is too large for per-address proxy ARP (max /20)."
         PROXY_MODE="table"
     fi
-    bashio::log.debug "Ethernet proxy ARP mode: ${PROXY_MODE}"
+    bashio::log.info "Ethernet proxy ARP: ${PROXY_MODE}"
 }
 
 # Every host address in the LAN except the bridge and the Pi.
@@ -294,12 +324,17 @@ apply_network() {
     # subnet route: dnsmasq needs it to pick its DHCP range, and the bridge
     # can reach the Pi (Home Assistant's Hue integration) directly.
     if ! ip -4 -o addr show dev "${ETH}" | grep -q " ${PI_IP}/${PREFIX} "; then
+        [[ "${APPLIED}" == true ]] \
+            && bashio::log.warning "Something removed ${PI_IP}/${PREFIX} from ${ETH}; re-adding"
         ip addr add "${PI_IP}/${PREFIX}" dev "${ETH}" noprefixroute \
             || bashio::log.warning "Could not add ${PI_IP}/${PREFIX} to ${ETH}"
     fi
 
+    # No "src": a route tied to an address is deleted along with it.
     if ! ip -4 route show exact "${BRIDGE_IP}/32" dev "${ETH}" 2>/dev/null | grep -q .; then
-        ip route replace "${BRIDGE_IP}/32" dev "${ETH}" src "${PI_IP}" \
+        [[ "${APPLIED}" == true ]] \
+            && bashio::log.warning "Route to ${BRIDGE_IP} via ${ETH} was missing; re-adding"
+        ip route replace "${BRIDGE_IP}/32" dev "${ETH}" \
             || bashio::log.warning "Could not add route to ${BRIDGE_IP} via ${ETH}"
     fi
 
@@ -445,6 +480,7 @@ shutdown() {
     bashio::log.info "Stopping"
     stop_services
     remove_network
+    nm_restore_ethernet
     exit 0
 }
 
@@ -480,6 +516,7 @@ main() {
     fi
 
     trap shutdown SIGTERM SIGINT
+    nm_release_ethernet
     bring_up
 
     if [[ "$(ip -4 -o addr show dev "${ETH}" | grep -vc " ${PI_IP}/")" != "0" ]]; then

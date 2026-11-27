@@ -31,11 +31,12 @@ Hue Bridge is just another device at `bridge_ip`.
    outside your router's DHCP pool (e.g. `192.168.1.250` if the pool is
    `.100–.200`). If you can't change the pool, add a DHCP reservation for it on
    your router so the router never hands it to another device.
-2. **Disable Ethernet in Home Assistant.** Go to *Settings → System → Network*,
-   open the Ethernet adapter (`end0` on a Pi 5), and set both **IPv4** and
-   **IPv6** to **Disabled**. Otherwise Home Assistant OS keeps trying to get a
-   DHCP address on that port and fights with the add-on. Keep Wi-Fi as your
-   working connection.
+2. **Leave Ethernet to the add-on.** While it runs, the add-on tells Home
+   Assistant OS's NetworkManager to stop managing the Ethernet port (`end0` on
+   a Pi 5), and hands it back when it stops. If the log says it can't reach
+   NetworkManager, go to *Settings → System → Network*, open the Ethernet
+   adapter, and set both **IPv4** and **IPv6** to **Disabled**. Keep Wi-Fi as
+   your working connection.
 3. **Configure the add-on.** Set `bridge_ip`, then start it.
 4. **Plug the Hue Bridge into the Pi** (directly, or through a small switch)
    and power it on. Within a minute the log should say
@@ -77,6 +78,11 @@ integration → Philips Hue* and enter `bridge_ip`.
   Hue's cloud discovery, which needs the bridge online for a minute or two.
   You can also open `http://<bridge_ip>/` in a browser on your phone to
   confirm it's reachable.
+- **"Something removed … from end0; re-adding"** — something on the host is
+  still managing the Ethernet port. Set it to Disabled as in setup step 2.
+- **UniFi (or another system) doesn't list the Hue Bridge** — expected. The
+  bridge's traffic reaches your network through the Pi, so it shows up as the
+  Pi, if at all.
 - **Pi's Wi-Fi address changed** — the add-on notices and reconfigures
   itself. Giving the Pi a DHCP reservation on your router avoids this.
 

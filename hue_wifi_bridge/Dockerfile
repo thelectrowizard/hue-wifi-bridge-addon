@@ -7,7 +7,9 @@ RUN apk add --no-cache \
         iproute2 \
         iptables \
         iptables-legacy \
-        iputils-arping
+        iputils-arping \
+        networkmanager-cli \
+    && rm -f /etc/avahi/services/*.service
 
 COPY run.sh /run.sh
 RUN chmod a+x /run.sh

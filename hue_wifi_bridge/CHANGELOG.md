@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.2.0
+
+- Fix the Hue Bridge getting no internet: NetworkManager kept deleting the
+  address on the Ethernet port, which also removed the route to the bridge.
+  The add-on now tells NetworkManager to leave the port alone while it runs
+  (needs `host_dbus`) and hands it back on stop.
+- The route to the bridge no longer depends on that address, and the add-on
+  checks every 10 seconds and logs when it has to repair something.
+- Log the firewall and proxy ARP mode at startup.
+- Drop avahi's default SSH service files, which only produced errors.
+
 ## 1.1.1
 
 - Fix the add-on stopping silently right after startup. bashio turns on
