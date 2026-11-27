@@ -1,9 +1,16 @@
 configuration:
+  mode:
+    name: Mode
+    description: >-
+      proxy_arp gives the Hue Bridge its own address on your network. nat has
+      it share the Pi's address; use it if proxy_arp can't get traffic back
+      to the bridge.
   bridge_ip:
     name: Hue Bridge IP address
     description: >-
-      A free address in your Wi-Fi subnet for the Hue Bridge, ideally outside
-      your router's DHCP pool (for example 192.168.1.250).
+      proxy_arp mode only. A free address in your Wi-Fi subnet for the Hue
+      Bridge, ideally outside your router's DHCP pool (for example
+      192.168.1.250).
   bridge_mac:
     name: Hue Bridge MAC address
     description: >-
@@ -19,9 +26,9 @@ configuration:
     name: DNS servers
     description: DNS servers for the Hue Bridge. Empty uses your router.
   mdns_reflector:
-    name: mDNS reflector
+    name: Bonjour (mDNS)
     description: >-
-      Repeat Bonjour announcements between Wi-Fi and Ethernet so the Hue app
-      can discover the bridge.
+      Let the Hue app discover the bridge: repeat its announcements onto
+      Wi-Fi (proxy_arp), or announce it at the Pi's address (nat).
   log_level:
     name: Log level

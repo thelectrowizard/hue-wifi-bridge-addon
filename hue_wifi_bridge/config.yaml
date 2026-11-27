@@ -1,5 +1,5 @@
 name: Hue Wi-Fi Bridge Link
-version: "1.3.0"
+version: "1.4.0"
 slug: hue_wifi_bridge
 description: >-
   Puts a Philips Hue Bridge plugged into the Pi's Ethernet port onto your
@@ -12,11 +12,13 @@ startup: services
 boot: auto
 host_network: true
 host_dbus: true
+hassio_api: true
 privileged:
   - NET_ADMIN
   - NET_RAW
 options:
-  bridge_ip: null
+  mode: proxy_arp
+  bridge_ip: ""
   bridge_mac: ""
   wifi_interface: auto
   ethernet_interface: auto
@@ -24,7 +26,8 @@ options:
   mdns_reflector: true
   log_level: info
 schema:
-  bridge_ip: "match(^((25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])\\.){3}(25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])$)"
+  mode: list(proxy_arp|nat)
+  bridge_ip: "match(^$|^((25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])\\.){3}(25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])$)?"
   bridge_mac: "match(^$|^([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}$)?"
   wifi_interface: str
   ethernet_interface: str

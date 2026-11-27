@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.4.0
+
+- New `mode: nat`. The Hue Bridge shares the Pi's address: it gets a private
+  address on the cable and reaches the internet through the Pi, the Hue
+  ports (TCP 80/443, UDP 2100) on the Pi's address are forwarded to it, and
+  it's announced over Bonjour at Home Assistant's host name. Works on Wi-Fi
+  networks that block the ARP answers `proxy_arp` relies on.
+- `bridge_ip` is now only required in `proxy_arp` mode.
+- Warn in `nat` mode when another add-on already uses ports 80 or 443.
+
 ## 1.3.0
 
 - Check forwarding on the Wi-Fi interface itself. Without it the Pi neither
