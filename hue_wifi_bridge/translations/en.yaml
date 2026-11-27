@@ -1,0 +1,27 @@
+configuration:
+  bridge_ip:
+    name: Hue Bridge IP address
+    description: >-
+      A free address in your Wi-Fi subnet for the Hue Bridge, ideally outside
+      your router's DHCP pool (for example 192.168.1.250).
+  bridge_mac:
+    name: Hue Bridge MAC address
+    description: >-
+      Optional. Only give the address to this device (MAC from the bridge's
+      label, e.g. ec:b5:fa:12:34:56).
+  wifi_interface:
+    name: Wi-Fi interface
+    description: Usually wlan0. Leave as "auto" to detect it.
+  ethernet_interface:
+    name: Ethernet interface
+    description: Usually end0 on a Pi 5. Leave as "auto" to detect it.
+  dns_servers:
+    name: DNS servers
+    description: DNS servers for the Hue Bridge. Empty uses your router.
+  mdns_reflector:
+    name: mDNS reflector
+    description: >-
+      Repeat Bonjour announcements between Wi-Fi and Ethernet so the Hue app
+      can discover the bridge.
+  log_level:
+    name: Log level

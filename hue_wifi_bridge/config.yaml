@@ -1,0 +1,33 @@
+name: Hue Wi-Fi Bridge Link
+version: "1.0.0"
+slug: hue_wifi_bridge
+description: >-
+  Puts a Philips Hue Bridge plugged into the Pi's Ethernet port onto your
+  Wi-Fi network, so it gets internet and the Hue app can find it.
+url: https://github.com/thelectrowizard/hue-wifi-bridge-addon
+arch:
+  - aarch64
+init: false
+startup: services
+boot: auto
+host_network: true
+privileged:
+  - NET_ADMIN
+  - NET_RAW
+options:
+  bridge_ip: null
+  bridge_mac: ""
+  wifi_interface: auto
+  ethernet_interface: auto
+  dns_servers: []
+  mdns_reflector: true
+  log_level: info
+schema:
+  bridge_ip: "match(^((25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])\\.){3}(25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])$)"
+  bridge_mac: "match(^$|^([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}$)?"
+  wifi_interface: str
+  ethernet_interface: str
+  dns_servers:
+    - str
+  mdns_reflector: bool
+  log_level: list(trace|debug|info|notice|warning|error|fatal)
