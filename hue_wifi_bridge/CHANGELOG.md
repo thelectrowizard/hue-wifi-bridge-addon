@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.1
+
+- Log, once a minute when it changes, how many packets the add-on forwarded
+  from the Hue Bridge to the network and back, and warn when traffic leaves
+  the bridge but nothing comes back.
+
 ## 1.2.0
 
 - Fix the Hue Bridge getting no internet: NetworkManager kept deleting the

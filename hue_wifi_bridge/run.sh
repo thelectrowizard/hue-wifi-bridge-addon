@@ -56,6 +56,7 @@ APPLIED=false
 NM_RELEASED=false
 DNSMASQ_PID="" AVAHI_PID=""
 BRIDGE_UP=""
+LAST_TRAFFIC="" TICKS=0
 
 mkdir -p "${RUN_DIR}"
 
@@ -253,6 +254,34 @@ fw_apply() {
             || "${IPT}" -w -I "${FW_CHAIN}" 1 ${r} \
             || bashio::log.warning "Could not add firewall rule: ${r}"
     done < <(fw_rules)
+}
+
+# Packet counts on our two forwarding rules: "TO_BRIDGE FROM_BRIDGE".
+fw_counters() {
+    "${IPT}" -w -L "${FW_CHAIN}" -v -n -x 2>/dev/null | awk \
+        -v w="${WIFI}" -v e="${ETH}" -v b="${BRIDGE_IP}" '
+        $3 == "ACCEPT" {
+            for (i = 4; i < NF; i++) {
+                if ($i == w && $(i+1) == e && $(i+3) == b) { to += $1; break }
+                if ($i == e && $(i+1) == w && $(i+2) == b) { from += $1; break }
+            }
+        }
+        END { printf "%d %d\n", to, from }'
+}
+
+# Every minute, log how much traffic passed each way, so a log shows where
+# it stops: nothing from the bridge means it isn't sending; traffic from it
+# but none back means your network can't find bridge_ip on Wi-Fi.
+report_traffic() {
+    local now to from
+    now="$(fw_counters)"
+    [[ "${now}" != "${LAST_TRAFFIC}" ]] || return 0
+    LAST_TRAFFIC="${now}"
+    read -r to from <<< "${now}"
+    bashio::log.info "Traffic since start: ${from} packets from the Hue Bridge to the network, ${to} packets back to it"
+    if (( from > 0 && to == 0 )); then
+        bashio::log.warning "Nothing is coming back to ${BRIDGE_IP} from Wi-Fi: the router and other devices can't find it. Check that the Wi-Fi network doesn't block ARP between devices."
+    fi
 }
 
 fw_remove() {
@@ -545,6 +574,8 @@ main() {
         apply_network
         check_services
         report_bridge
+        TICKS=$(( TICKS + 1 ))
+        (( TICKS % 6 )) || report_traffic
     done
 }
 

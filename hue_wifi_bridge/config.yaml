@@ -1,5 +1,5 @@
 name: Hue Wi-Fi Bridge Link
-version: "1.2.0"
+version: "1.2.1"
 slug: hue_wifi_bridge
 description: >-
   Puts a Philips Hue Bridge plugged into the Pi's Ethernet port onto your
