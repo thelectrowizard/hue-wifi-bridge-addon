@@ -17,6 +17,11 @@
 # To everything else on the network the Hue Bridge looks like a normal LAN
 # device at bridge_ip. No NAT, no port forwarding.
 
+# bashio turns on errexit and pipefail. This script expects many commands to
+# fail harmlessly (deleting entries that don't exist, "is it there yet?"
+# checks piped into grep -q), and those must not kill the add-on.
+set +o errexit +o errtrace +o pipefail
+
 readonly CHECK_INTERVAL=20
 readonly RUN_DIR=/run/hue-link
 
@@ -170,7 +175,7 @@ check_forwarding() {
     local f
     for f in "${WIFI}" "${ETH}"; do
         if [[ "$(cat "/proc/sys/net/ipv4/conf/${f}/forwarding" 2>/dev/null)" != "1" ]]; then
-            echo 1 > "/proc/sys/net/ipv4/conf/${f}/forwarding" 2>/dev/null \
+            { echo 1 > "/proc/sys/net/ipv4/conf/${f}/forwarding"; } 2>/dev/null \
                 || bashio::log.warning "Forwarding looks disabled on ${f}; traffic may not pass."
         fi
     done
@@ -236,7 +241,7 @@ eth_proxy_sysctl=""
 
 choose_proxy_mode() {
     eth_proxy_sysctl="/proc/sys/net/ipv4/conf/${ETH}/proxy_arp"
-    if echo 1 > "${eth_proxy_sysctl}" 2>/dev/null; then
+    if { echo 1 > "${eth_proxy_sysctl}"; } 2>/dev/null; then
         PROXY_MODE="sysctl"
     else
         # /proc/sys is read-only in the container. Fall back to one proxy
@@ -272,7 +277,7 @@ eth_proxy_apply() {
 
 eth_proxy_remove() {
     if [[ "${PROXY_MODE}" == "sysctl" ]]; then
-        echo 0 > "${eth_proxy_sysctl}" 2>/dev/null
+        { echo 0 > "${eth_proxy_sysctl}"; } 2>/dev/null
     elif [[ "${PROXY_MODE}" == "table" ]]; then
         lan_hosts | sed "s/^/neigh del proxy /; s/\$/ dev ${ETH}/" | ip -force -batch - 2>/dev/null
     fi

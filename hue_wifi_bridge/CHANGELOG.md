@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.1
+
+- Fix the add-on stopping silently right after startup. bashio turns on
+  `errexit`, so the first harmless failed command ended the script.
+- Stop logging "Read-only file system" errors on hosts where kernel settings
+  can't be changed from the add-on.
+
 ## 1.1.0
 
 - When `bridge_mac` is set, only forward traffic whose source MAC is the Hue
